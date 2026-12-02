@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 from pathlib import Path
 
 from sweagent.utils.log import get_logger
@@ -43,7 +44,19 @@ def merge_predictions(directories: list[Path], output: Path | None = None) -> No
             raise ValueError(msg)
         data[instance_id] = _data
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(data, indent=4))
+    # Write to a temp file in the same directory and rename atomically, so an
+    # interrupted write (disk full, quota, EFBIG) can never leave a truncated
+    # aggregate behind or destroy a previously valid output file.
+    tmp = output.with_name(f".{output.name}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, indent=4))
+        os.replace(tmp, output)
+    except BaseException:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
     logger.info("Wrote merged predictions to %s", output)
 
 
